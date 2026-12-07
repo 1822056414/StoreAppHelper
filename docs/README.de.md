@@ -1,0 +1,41 @@
+# StoreAppHelper
+
+[简体中文](../README.md) · [English](README.en.md) · [日本語](README.ja.md) · [Français](README.fr.md) · Deutsch · [Русский](README.ru.md)
+
+StoreAppHelper ist ein portables Werkzeug für Windows 10 und 11 x64. Es durchsucht den Microsoft Store, lädt unterstützte Pakete herunter und verwendet Windows zur Installation oder Aktualisierung von `.appx`-, `.msix`-, `.appxbundle`- und `.msixbundle`-Dateien.
+
+## Erste Schritte
+
+Laden Sie die ZIP-Datei für Windows x64 herunter. Entpacken Sie das Archiv und starten Sie `StoreAppHelper.exe`. Die portable Version enthält die Python-Laufzeitumgebung. Oben im Fenster können Sie im Menü **Sprache** zwischen vereinfachtem Chinesisch, Englisch, Japanisch, Französisch, Deutsch und Russisch wählen. Die Änderung gilt sofort und wird gespeichert. [Neueste Version](https://github.com/1822056414/StoreAppHelper/releases/latest)
+
+1. **Paket online suchen.** Geben Sie im Online-Tab den App-Namen, die Produktseiten-URL des Microsoft Store oder eine 12-stellige Product ID ein. Prüfen Sie bei einer Namenssuche den Herausgeber, bevor Sie ein Ergebnis auswählen und die Downloadlinks abrufen.
+2. **Paket auswählen.** Prüfen Sie Version und Architektur, wählen Sie das Hauptpaket und laden Sie es herunter oder installieren Sie es gleich mit. Retail ist der Kanal für stabile Versionen. Pakete für eine andere Architektur stehen nur zum Download bereit.
+3. **Lokales Paket installieren.** Öffnen Sie das Hauptpaket und prüfen Sie Version und Abhängigkeiten. StoreAppHelper sucht im selben Ordner nach Abhängigkeiten. Sie können auch Dateien oder Ordner mit Abhängigkeiten hinzufügen.
+
+Die Installation erfolgt mit `Add-AppxPackage` in Windows PowerShell für das aktuelle Benutzerkonto. Windows prüft die Paketsignatur. Wenn der Fehler `0x80073D02` auftritt, schließen Sie die betroffenen Apps und wiederholen Sie die Installation. Alternativ können Sie Ihre Arbeit speichern und das erzwungene Schließen aktivieren und bestätigen. Dabei können auch andere Apps geschlossen werden, die eine gemeinsame Abhängigkeit nutzen.
+
+## Onlinedienste und Kompatibilität
+
+- Bei der Namenssuche wird Ihre Eingabe an den Microsoft Store-Katalog für China in vereinfachtem Chinesisch gesendet. App-Namen und Beschreibungen stammen aus dem Store. Einige EXE/MSI-Einträge verweisen auf die offizielle Store-Produktseite. Kostenpflichtige, regional eingeschränkte oder von einer Organisation verwaltete Apps können eine Berechtigung oder eine andere Installationsmethode erfordern.
+- Die Online-Paketsuche sendet die ausgewählte Product ID und den Kanal an den Drittanbieter [store.rg-adguard.net](https://store.rg-adguard.net/). Die Dateien stammen von Microsoft-Downloaddomains. Falls der Dienst eine Browserprüfung verlangt, führen Sie diese durch, speichern Sie die Ergebnisseite als HTML und importieren Sie sie. Sie können auch HTTPS-Downloadlinks von Microsoft einfügen.
+- Protokolle werden unter `%LOCALAPPDATA%\StoreAppHelper\Logs` gespeichert. Sie enthalten die ursprünglichen Windows-Diagnosemeldungen zur Fehlersuche bei der Installation.
+
+## Aus dem Quellcode starten
+
+Installieren Sie unter Windows Python 3.10 oder neuer mit Tkinter und führen Sie diese Befehle im Stammverzeichnis des Repositorys aus.
+
+```powershell
+python source\app.py
+python -m unittest discover -s source -v
+```
+
+Für die portable EXE für Windows x64 verwenden Sie die 64-Bit-Version von Python 3.12.
+
+```powershell
+py -3.12 -m pip install PyInstaller==6.22.3
+py -3.12 build.py
+```
+
+Der Build erstellt `dist/StoreAppHelper.exe`.
+
+Copyright © 2026 1822056414. Alle Rechte vorbehalten. [Urheberrechtshinweis](../COPYRIGHT.md)
