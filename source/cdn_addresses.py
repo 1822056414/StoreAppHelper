@@ -102,37 +102,48 @@ def _connection_for(connection_class, origin, address):
     return build
 
 
-def _pin_request(request, origin):
-    return (_origin(request.full_url) == origin and not request.has_proxy()
-            and not getattr(request, "_tunnel_host", None)
-            and not _uses_proxy(origin[0], request.host))
+class AddressUnavailable(Exception):
+    """The chosen direct endpoint is unavailable under the current proxy policy."""
+
+
+def _pin_request(request, origin, strict=False):
+    if _origin(request.full_url) != origin:
+        # Another validated origin can be selected by a normal server redirect.
+        return False
+    direct = (not request.has_proxy() and not getattr(request, "_tunnel_host", None)
+              and not _uses_proxy(origin[0], request.host))
+    if strict and not direct:
+        raise AddressUnavailable
+    return direct
 
 
 class _AddressHTTPHandler(urllib.request.HTTPHandler):
-    def __init__(self, origin, address):
+    def __init__(self, origin, address, strict=False):
         super().__init__()
         self.origin = origin
+        self.strict = strict
         self.build_connection = _connection_for(http.client.HTTPConnection, origin, address)
 
     def http_open(self, request):
-        if not _pin_request(request, self.origin):
+        if not _pin_request(request, self.origin, self.strict):
             return super().http_open(request)
         return self.do_open(self.build_connection, request)
 
 
 class _AddressHTTPSHandler(urllib.request.HTTPSHandler):
-    def __init__(self, origin, address):
+    def __init__(self, origin, address, strict=False):
         super().__init__()
         self.origin = origin
+        self.strict = strict
         self.build_connection = _connection_for(http.client.HTTPSConnection, origin, address)
 
     def https_open(self, request):
-        if not _pin_request(request, self.origin):
+        if not _pin_request(request, self.origin, self.strict):
             return super().https_open(request)
         return self.do_open(self.build_connection, request, context=self._context)
 
 
-def address_openers(url, redirect_factory, *, limit=2):
+def address_openers(url, redirect_factory, *, limit=2, strict=False):
     """Return (DNS address, opener) pairs without replacing the URL or proxy policy."""
     try:
         origin = _origin(url)
@@ -146,5 +157,5 @@ def address_openers(url, redirect_factory, *, limit=2):
     if len(addresses) < 2:
         return []
     handler = _AddressHTTPSHandler if scheme == "https" else _AddressHTTPHandler
-    return [(address, urllib.request.build_opener(redirect_factory(), handler(origin, address)))
+    return [(address, urllib.request.build_opener(redirect_factory(), handler(origin, address, strict)))
             for address in addresses[:limit]]

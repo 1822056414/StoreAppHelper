@@ -22,7 +22,13 @@ After a failure or cancellation, start the same package download again and use t
 
 Unfinished segments are cached in the `.storeapphelper-resume` folder inside the save location. Close the assistant before deleting that folder to discard pending downloads.
 
-## Automatic download route selection
+## Download routes
+
+After retrieving package links or importing HTML results, select the main package and click **Download route…**. Keep the default **Automatic (recommended)** or select a Microsoft route from the list, then click **Use this route**. The list shows the protocol, host, and connection address.
+
+A manual choice applies to that main package in the current session. Dependencies still use automatic routes. If the selected route becomes unavailable, click **Refresh routes** and choose another route or switch back to automatic.
+
+### Automatic mode
 
 The assistant requests small byte ranges to compare Microsoft download routes and favors routes that performed better on the current connection. It can compare Microsoft URLs for the same package and checksum. Alternatives for an HTTPS download also use HTTPS. For direct connections it can also test up to two public IP addresses that system DNS returns for the same Microsoft hostname. Downloads using the system proxy continue through that proxy.
 

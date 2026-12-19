@@ -22,7 +22,13 @@ Starten Sie nach einem Fehler oder Abbruch den Download desselben Pakets im selb
 
 Teildaten für die spätere Fortsetzung liegen im Ordner `.storeapphelper-resume` innerhalb des Zielordners. Wenn Sie diese Daten verwerfen möchten, schließen Sie den Assistenten und löschen Sie den Ordner.
 
-## Automatische Auswahl der Downloadroute
+## Downloadrouten
+
+Rufen Sie die Paketlinks ab oder importieren Sie die HTML-Ergebnisse. Wählen Sie danach das Hauptpaket und klicken Sie auf **Downloadroute…**. Behalten Sie die Voreinstellung **Automatisch (empfohlen)** bei oder wählen Sie eine Microsoft-Route aus der Liste. Klicken Sie anschließend auf **Diese Route verwenden**. Die Liste zeigt Protokoll, Host und Verbindungsadresse.
+
+Die manuelle Auswahl gilt in der aktuellen Sitzung für das gewählte Hauptpaket. Routen für Abhängigkeiten werden weiterhin automatisch gewählt. Ist die manuell gewählte Route nicht mehr verfügbar, klicken Sie auf **Routen aktualisieren** und wählen Sie eine andere Route oder den Automatikmodus.
+
+### Automatikmodus
 
 Der Assistent ruft kleine Bytebereiche ab, um Microsoft-Downloadrouten zu vergleichen. Er bevorzugt Routen, die über die aktuelle Verbindung besser abschneiden. Er kann Microsoft-URLs für dasselbe Paket und dieselbe Prüfsumme vergleichen. Bei HTTPS-Downloads verwenden auch die Alternativrouten HTTPS. Bei einer direkten Verbindung kann er auch bis zu zwei öffentliche IP-Adressen testen, die das System-DNS zum selben Microsoft-Hostnamen liefert. Downloads über den Systemproxy laufen weiterhin über diesen Proxy.
 

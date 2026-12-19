@@ -155,7 +155,7 @@ class GuiTests(unittest.TestCase):
                 ui.tabs.select(tab)
                 ui.update()
                 controls = [ui.cancel_btn]
-                controls += [ui.local_entry, ui.pick_btn, ui.info, ui.add_files_btn, ui.add_folder_btn, ui.check_btn, ui.install_btn, ui.force_local_box] if tab == 0 else [ui.entry, ui.tree, ui.folder_entry, ui.resolve_btn, ui.import_btn, ui.download_btn, ui.offline_install_btn, ui.force_online_box]
+                controls += [ui.local_entry, ui.pick_btn, ui.info, ui.add_files_btn, ui.add_folder_btn, ui.check_btn, ui.install_btn, ui.force_local_box] if tab == 0 else [ui.entry, ui.tree, ui.folder_entry, ui.resolve_btn, ui.import_btn, ui.route_btn, ui.download_btn, ui.offline_install_btn, ui.force_online_box]
                 for widget in controls:
                     self.assertTrue(widget.winfo_ismapped())
                     x, y = widget.winfo_rootx() - ui.winfo_rootx(), widget.winfo_rooty() - ui.winfo_rooty()

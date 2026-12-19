@@ -139,6 +139,69 @@ class SearchResultsDialog(tk.Toplevel):
         return "break"
 
 
+class RouteChoiceDialog(tk.Toplevel):
+    def __init__(self, parent, filename, routes, current, on_choose, on_refresh):
+        super().__init__(parent)
+        self.title(tr("下载路线"))
+        size_window(self, (810, 390), (675, 355))
+        self.transient(parent)
+        self.on_choose, self.on_refresh = on_choose, on_refresh
+        self.choices = {"auto": None, **{route.id: route for route in routes}}
+        body = ttk.Frame(self, padding=16)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text=filename, wraplength=620,
+                  font=("Microsoft YaHei UI", 11, "bold")).pack(anchor="w")
+        hint = ("上次选择的路线当前不可用，请重新选择。" if current and current.id not in self.choices
+                else "为当前安装包选择路线。依赖包继续自动选路。")
+        ttk.Label(body, text=tr(hint), wraplength=620, foreground=MUTED).pack(anchor="w", pady=(6, 10))
+        actions = ttk.Frame(body)
+        actions.pack(side="bottom", fill="x", pady=(10, 0))
+        ttk.Button(actions, text=tr("刷新路线"), command=self.refresh).pack(side="left")
+        self.choose_btn = ttk.Button(actions, text=tr("使用此路线"), command=self.choose, style="Primary.TButton")
+        self.choose_btn.pack(side="right")
+        ttk.Button(actions, text=tr("取消"), command=self.destroy).pack(side="right", padx=8)
+        listing = ttk.Frame(body)
+        listing.pack(fill="both", expand=True)
+        self.tree = ttk.Treeview(listing, columns=("route",), show="headings", selectmode="browse", height=5)
+        self.tree.heading("route", text=tr("下载路线"))
+        self.tree.column("route", minwidth=200, stretch=True)
+        self.tree.pack(side="left", fill="both", expand=True)
+        scrollbar = ttk.Scrollbar(listing, orient="vertical", command=self.tree.yview)
+        scrollbar.pack(side="right", fill="y")
+        self.tree.configure(yscrollcommand=scrollbar.set)
+        self.tree.insert("", "end", iid="auto", values=(tr("自动选择（推荐）"),))
+        for route in routes:
+            label = f"{route.label}  ·  {tr('测速首选')}" if route.recommended else route.label
+            self.tree.insert("", "end", iid=route.id, values=(label,))
+        self.tree.bind("<<TreeviewSelect>>", self.selection_changed)
+        self.tree.bind("<Double-1>", lambda event: self.choose() if self.tree.identify_row(event.y) else None)
+        self.tree.bind("<Return>", self.choose)
+        self.bind("<Escape>", lambda *_: self.destroy())
+        key = current.id if current else "auto"
+        if key in self.choices:
+            self.tree.selection_set(key)
+            self.tree.focus(key)
+            self.tree.see(key)
+        self.selection_changed()
+        self.grab_set()
+        self.tree.focus_set()
+
+    def selection_changed(self, *_):
+        self.choose_btn.configure(state="normal" if self.tree.selection() else "disabled")
+
+    def choose(self, *_):
+        selection = self.tree.selection()
+        if selection:
+            choice = self.choices[selection[0]]
+            self.destroy()
+            self.on_choose(choice)
+        return "break"
+
+    def refresh(self):
+        self.destroy()
+        self.on_refresh()
+
+
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -155,6 +218,9 @@ class App(tk.Tk):
         self.result_context = None
         self.search_dialog = None
         self.pending_search_results = None
+        self.route_choices = {}
+        self.route_dialog = None
+        self.pending_route_results = None
         self.latest_folder = None
         self.log_lines = []
         self.session_log = core.SessionLog()
@@ -395,7 +461,9 @@ class App(tk.Tk):
         row.pack(fill="x")
         self.offline_install_btn = self.button(row, tr("下载并安装 / 更新"), lambda: self.download_selected(True), primary=True, side="right")
         self.download_btn = self.button(row, tr("仅下载"), lambda: self.download_selected(False), side="right", padx=8)
-        ttk.Label(row, text=tr("只从微软下载服务器获取安装包"), style="Sub.TLabel").pack(side="left")
+        self.route_btn = self.button(row, tr("下载路线…"), self.show_routes, side="left")
+        self.route_mode = ttk.Label(row, style="Sub.TLabel")
+        self.route_mode.pack(side="left", padx=8)
         self.force_online_box = ttk.Checkbutton(bottom, text=tr("安装时强制关闭目标应用及占用相关依赖的应用（请先保存工作）"), variable=self.force_shutdown)
         self.force_online_box.pack(anchor="w", pady=(8, 0))
         self.widgets.append(self.force_online_box)
@@ -595,6 +663,44 @@ class App(tk.Tk):
     def import_help(self):
         messagebox.showinfo(tr("导入方法"), tr("1. 打开解析站，粘贴应用商店链接，选择 Retail 并解析。\n2. 若出现浏览器验证，请自行完成。\n3. 结果表出现后，按 Ctrl+S 保存为“网页，仅 HTML”。\n4. 回到程序，点击“导入解析结果 HTML”。\n\n若保存文件不含结果表，可通过浏览器开发者工具复制结果表 HTML 到 UTF-8 文件后导入。下载链接过期时需要重新解析。\n\n已下载的主包和依赖可直接在“安装 / 更新本地包”中使用。"), parent=self)
 
+    @staticmethod
+    def route_key(package):
+        return (package.filename.casefold(), package.sha1.lower() or package.url)
+
+    def show_routes(self):
+        package = self.selected_package()
+        if self.busy or not package or not package.application_candidate:
+            return
+
+        def task():
+            routes = core.available_routes(package, self.cancel_event, test=True)
+            self.emit("route_results", (package, routes))
+            return tr("下载路线已就绪")
+
+        self.start(tr("正在查找可用下载路线…"), task, cancellable=True)
+
+    def show_route_choices(self, package, routes):
+        selected = self.selected_package()
+        if not selected or self.route_key(selected) != self.route_key(package):
+            return
+        if self.route_dialog is not None and self.route_dialog.winfo_exists():
+            self.route_dialog.destroy()
+        key = self.route_key(package)
+        self.route_dialog = RouteChoiceDialog(self, package.filename, routes, self.route_choices.get(key),
+                                             lambda choice: self.apply_route(key, choice), self.show_routes)
+
+    def apply_route(self, key, choice):
+        selected = self.selected_package()
+        if self.busy or not selected or self.route_key(selected) != key:
+            return
+        if choice is None:
+            self.route_choices.pop(key, None)
+            self.status.set(tr("已切回自动选路。"))
+        else:
+            self.route_choices[key] = choice
+            self.status.set(tr("已选手动路线 · {route}", route=choice.label))
+        self.refresh_buttons()
+
     def download_selected(self, install):
         package = self.selected_package()
         if not package or not package.application_candidate:
@@ -606,6 +712,7 @@ class App(tk.Tk):
         force_shutdown = self.confirm_shutdown(package.name) if install else False
         if force_shutdown is None:
             return
+        choice = self.route_choices.get(self.route_key(package))
         context = self.result_context
         refresh = None
         if context is not None and context[0] != "import":
@@ -622,7 +729,8 @@ class App(tk.Tk):
                 self.emit(kind, data)
             installed = local_ops.inventory() if install else None
             result = core.offline_workflow(package, packages, target, arch, False, self.cancel_event, forward,
-                                           installed=installed, refresh=refresh)
+                                           installed=installed, refresh=refresh,
+                                           route_choice=choice.id if choice else None)
             if install:
                 plan = local_ops.analyze(Path(folders[-1]) / package.filename, installed=installed, cancel=self.cancel_event, emit=self.emit)
                 self.emit("plan", plan)
@@ -679,6 +787,12 @@ class App(tk.Tk):
         self.check_btn.configure(state="normal" if self.main_path.get().strip() and not self.busy else "disabled")
         selected = self.selected_package()
         available = not self.busy and selected is not None and selected.application_candidate
+        self.route_btn.configure(state="normal" if available else "disabled")
+        if selected and selected.application_candidate:
+            manual = self.route_key(selected) in self.route_choices
+            self.route_mode.configure(text=tr("手动" if manual else "自动"))
+        else:
+            self.route_mode.configure(text="")
         self.download_btn.configure(state="normal" if available else "disabled")
         self.offline_install_btn.configure(state="normal" if available and self.arch.get() == core.system_arch() else "disabled")
         self.cancel_btn.configure(state="normal" if self.busy and self.cancellable and not self.installing else "disabled")
@@ -697,6 +811,7 @@ class App(tk.Tk):
             return
         self.busy, self.installing, self.cancellable = True, False, cancellable
         self.pending_search_results = None
+        self.pending_route_results = None
         self.cancel_event.clear()
         self.status.set(label)
         self.detail_status.set("")
@@ -736,6 +851,8 @@ class App(tk.Tk):
                 self.render_packages()
             elif kind == "search_results":
                 self.pending_search_results = data
+            elif kind == "route_results":
+                self.pending_route_results = data
             elif kind == "folder":
                 self.latest_folder = data
                 self.log(tr("本次文件目录：{path}", path=data))
@@ -766,11 +883,16 @@ class App(tk.Tk):
                 self.refresh_buttons()
                 pending = self.pending_search_results
                 self.pending_search_results = None
-                if kind == "done" and pending is not None and not self.cancel_event.is_set():
-                    query, results = pending
-                    if self.search_dialog is not None and self.search_dialog.winfo_exists():
-                        self.search_dialog.destroy()
-                    self.search_dialog = SearchResultsDialog(self, query, results, self.choose_search_result)
+                route_results = self.pending_route_results
+                self.pending_route_results = None
+                if kind == "done" and not self.cancel_event.is_set():
+                    if pending is not None:
+                        query, results = pending
+                        if self.search_dialog is not None and self.search_dialog.winfo_exists():
+                            self.search_dialog.destroy()
+                        self.search_dialog = SearchResultsDialog(self, query, results, self.choose_search_result)
+                    if route_results is not None:
+                        self.show_route_choices(*route_results)
                 if kind == "error":
                     details = str(data)[:2200]
                     if self.session_log.path and not self.session_log.error:

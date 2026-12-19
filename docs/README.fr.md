@@ -22,7 +22,13 @@ En cas d’échec ou d’annulation, relancez le téléchargement du même paque
 
 Les segments conservés pour une reprise se trouvent dans le sous-dossier `.storeapphelper-resume` du dossier de destination. Fermez l’assistant avant de supprimer ce sous-dossier pour abandonner les reprises en attente.
 
-## Choix automatique du chemin de téléchargement
+## Routes de téléchargement
+
+Après avoir récupéré les liens du paquet ou importé des résultats HTML, sélectionnez le paquet principal et cliquez sur **Route de téléchargement…**. Gardez l’option par défaut **Automatique (recommandé)** ou choisissez une route Microsoft dans la liste, puis cliquez sur **Utiliser cette route**. La liste indique le protocole, l’hôte et l’adresse de connexion.
+
+Le choix manuel s’applique au paquet principal pour la session en cours. Le choix reste automatique pour les dépendances. Si la route choisie devient indisponible, cliquez sur **Actualiser les routes** et choisissez une autre route ou revenez au mode automatique.
+
+### Mode automatique
 
 L’assistant demande de petits segments pour comparer les chemins de téléchargement Microsoft et privilégie ceux qui obtiennent les meilleurs résultats sur la connexion actuelle. Il peut comparer des URL Microsoft qui correspondent au même paquet et à la même somme de contrôle. Pour un téléchargement HTTPS, les autres chemins utilisent aussi HTTPS. Avec une connexion directe, il peut aussi tester jusqu’à deux adresses IP publiques renvoyées par le DNS du système pour le même nom d’hôte Microsoft. Les téléchargements qui utilisent le proxy du système continuent de passer par ce proxy.
 
