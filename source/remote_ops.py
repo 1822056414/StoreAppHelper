@@ -7,6 +7,7 @@ import uuid
 import zipfile
 
 import core
+import download_state
 import local_ops
 from i18n import tr
 
@@ -28,7 +29,7 @@ def direct_downloads(text, target, cancel, emit):
         provisional = f"Downloaded.Package{i}_0.0.0.0_neutral__download.msix"
         package = core.Package(provisional, url, f"Downloaded.Package{i}", "0.0.0.0", "neutral", "", "download", "msix")
         emit("log", tr("正在下载第 {index}/{count} 个直链安装包", index=i, count=len(urls)))
-        path, digest = core.download(package, folder, cancel, emit)
+        path, digest = core.download(package, folder, cancel, emit, cache_root=Path(target) / download_state.CACHE_NAME)
         manifest = local_ops.read_local(path)
         with zipfile.ZipFile(path) as archive:
             ext = "msixbundle" if "AppxMetadata/AppxBundleManifest.xml" in archive.namelist() else "msix"

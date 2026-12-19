@@ -14,6 +14,14 @@ Téléchargez le ZIP pour Windows x64. Extrayez l’archive et lancez `StoreAppH
 
 L’installation utilise `Add-AppxPackage` dans Windows PowerShell pour le compte utilisateur courant. Windows vérifie la signature du paquet. En cas d’erreur `0x80073D02`, fermez les applications concernées et réessayez. Vous pouvez aussi enregistrer votre travail, activer l’option de fermeture forcée et la confirmer. D’autres applications qui utilisent une dépendance partagée peuvent se fermer.
 
+## Téléchargement parallèle et reprise
+
+L’assistant télécharge automatiquement les gros paquets avec un maximum de quatre connexions en parallèle lorsque le serveur Microsoft accepte les requêtes par plages d’octets. Si le serveur ne les accepte pas, l’assistant utilise un téléchargement classique.
+
+En cas d’échec ou d’annulation, relancez le téléchargement du même paquet en gardant le même dossier de destination. Si un lien du Store expire, l’assistant tente de l’actualiser une fois. En cas d’échec, récupérez de nouveaux liens et choisissez la même version et la même architecture. L’assistant reprend le téléchargement s’il peut confirmer qu’il s’agit du même fichier. Il vérifie la taille du fichier complet et la somme de contrôle lorsqu’elle est disponible.
+
+Les segments conservés pour une reprise se trouvent dans le sous-dossier `.storeapphelper-resume` du dossier de destination. Fermez l’assistant avant de supprimer ce sous-dossier pour abandonner les reprises en attente.
+
 ## Services en ligne et compatibilité
 
 - La recherche par nom transmet votre saisie au catalogue Microsoft Store pour la Chine en chinois simplifié. Les noms et les descriptions proviennent du Store. Certaines entrées EXE/MSI renvoient vers la fiche officielle du Store. Les applications payantes, soumises à des restrictions régionales ou gérées par une organisation peuvent nécessiter des droits spécifiques ou une autre méthode d’installation.

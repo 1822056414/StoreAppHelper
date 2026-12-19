@@ -39,7 +39,7 @@ class RemoteTests(unittest.TestCase):
 
     def test_direct_links_identify_main_dependencies_and_report(self):
         data = [appx(), appx(name="Example.Framework", framework=True)]
-        def download(package, folder, cancel, emit):
+        def download(package, folder, cancel, emit, *, cache_root=None):
             path = Path(folder) / package.filename
             content = data.pop(0)
             path.write_bytes(content)
@@ -52,7 +52,7 @@ class RemoteTests(unittest.TestCase):
 
     def test_online_install_download_can_reuse_installed_dependency(self):
         main = pkg()
-        def download(package, folder, cancel, emit):
+        def download(package, folder, cancel, emit, *, cache_root=None):
             path = Path(folder) / package.filename
             content = appx(deps='<PackageDependency Name="Example.Framework" Publisher="CN=Test" MinVersion="1.0.0.0"/>')
             path.write_bytes(content)

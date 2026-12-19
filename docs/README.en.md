@@ -14,6 +14,14 @@ Download the Windows x64 ZIP, extract it, and run `StoreAppHelper.exe`. The port
 
 Deployment uses Windows PowerShell’s `Add-AppxPackage` for the current user. Windows validates the package signature. For error `0x80073D02`, close the affected apps and try again, or save your work and confirm the force-close option. Other apps using a shared dependency may also close.
 
+## Parallel downloads and resuming
+
+The assistant automatically uses up to four parallel connections for large packages when the Microsoft server supports byte ranges. It uses a regular download when the server does not support ranges.
+
+After a failure or cancellation, start the same package download again and use the same save location. If a Store link expires, the assistant tries to refresh it once. If that fails, retrieve fresh links and select the same version and architecture. The assistant resumes when it can identify the file as the same one. It checks the completed file’s length and any available checksum.
+
+Unfinished segments are cached in the `.storeapphelper-resume` folder inside the save location. Close the assistant before deleting that folder to discard pending downloads.
+
 ## Online services and compatibility
 
 - Name search sends the text you enter to the Microsoft Store catalog for China in Simplified Chinese. The Store supplies app names and descriptions. Some EXE/MSI entries direct you to the official Store product page. Paid, region-restricted, or organization-managed apps may require appropriate entitlements or another installation method.

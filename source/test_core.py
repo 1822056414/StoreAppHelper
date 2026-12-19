@@ -182,7 +182,7 @@ class CoreTests(unittest.TestCase):
         data = {main.filename: appx(deps='<PackageDependency Name="Example.Framework" Publisher="CN=Test" MinVersion="1.0.0.0"/>'),
                 dep.filename: appx(name=dep.name, framework=True)}
         calls = []
-        def fake_download(package, folder, cancel, emit):
+        def fake_download(package, folder, cancel, emit, *, cache_root=None):
             calls.append(package.filename)
             path = Path(folder) / package.filename
             path.write_bytes(data[package.filename])
@@ -197,7 +197,7 @@ class CoreTests(unittest.TestCase):
 
     def test_wrong_publisher_blocks_install(self):
         main, dep = pkg(), pkg("Example.Framework")
-        def fake_download(package, folder, cancel, emit):
+        def fake_download(package, folder, cancel, emit, *, cache_root=None):
             path = Path(folder) / package.filename
             path.write_bytes(appx(deps='<PackageDependency Name="Example.Framework" Publisher="CN=Good"/>') if package == main
                              else appx(name=dep.name, framework=True, publisher="CN=Bad"))
@@ -209,7 +209,7 @@ class CoreTests(unittest.TestCase):
 
     def test_missing_dependency_blocks_install(self):
         main = pkg()
-        def fake_download(package, folder, cancel, emit):
+        def fake_download(package, folder, cancel, emit, *, cache_root=None):
             path = Path(folder) / package.filename
             path.write_bytes(appx(deps='<PackageDependency Name="Missing.Framework" MinVersion="2.0.0.0"/>'))
             return path, hashlib.sha256(path.read_bytes()).hexdigest()

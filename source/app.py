@@ -606,6 +606,14 @@ class App(tk.Tk):
         force_shutdown = self.confirm_shutdown(package.name) if install else False
         if force_shutdown is None:
             return
+        context = self.result_context
+        refresh = None
+        if context is not None and context[0] != "import":
+            product, channel = context
+
+            def refresh():
+                return core.resolve(product, channel, self.cancel_event)
+
         def task():
             folders = []
             def forward(kind, data):
@@ -613,7 +621,8 @@ class App(tk.Tk):
                     folders.append(data)
                 self.emit(kind, data)
             installed = local_ops.inventory() if install else None
-            result = core.offline_workflow(package, packages, target, arch, False, self.cancel_event, forward, installed=installed)
+            result = core.offline_workflow(package, packages, target, arch, False, self.cancel_event, forward,
+                                           installed=installed, refresh=refresh)
             if install:
                 plan = local_ops.analyze(Path(folders[-1]) / package.filename, installed=installed, cancel=self.cancel_event, emit=self.emit)
                 self.emit("plan", plan)
@@ -745,6 +754,8 @@ class App(tk.Tk):
                     self.progress.stop()
                     self.progress.configure(mode="determinate", value=done * 100 / total)
                 self.detail_status.set(f"{name[:58]}   {core.human_bytes(done)}" + (f" / {core.human_bytes(total)}" if total else ""))
+            elif kind == "download_status":
+                self.detail_status.set(data)
             elif kind in ("done", "error", "cancelled"):
                 self.busy = self.installing = False
                 self.progress.stop()

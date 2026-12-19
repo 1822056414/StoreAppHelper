@@ -14,6 +14,14 @@ Laden Sie die ZIP-Datei für Windows x64 herunter. Entpacken Sie das Archiv und 
 
 Die Installation erfolgt mit `Add-AppxPackage` in Windows PowerShell für das aktuelle Benutzerkonto. Windows prüft die Paketsignatur. Wenn der Fehler `0x80073D02` auftritt, schließen Sie die betroffenen Apps und wiederholen Sie die Installation. Alternativ können Sie Ihre Arbeit speichern und das erzwungene Schließen aktivieren und bestätigen. Dabei können auch andere Apps geschlossen werden, die eine gemeinsame Abhängigkeit nutzen.
 
+## Downloads parallel ausführen und fortsetzen
+
+Der Assistent lädt große Pakete automatisch über bis zu vier parallele Verbindungen herunter, wenn der Microsoft-Server Anfragen für Bytebereiche unterstützt. Andernfalls verwendet er einen normalen Download.
+
+Starten Sie nach einem Fehler oder Abbruch den Download desselben Pakets im selben Zielordner erneut. Ist ein Store-Link abgelaufen, versucht der Assistent einmal, ihn zu aktualisieren. Schlägt das fehl, rufen Sie neue Links ab und wählen Sie dieselbe Version und Architektur. Der Assistent setzt den Download fort, wenn er die Datei eindeutig wiedererkennt. Nach Abschluss prüft er die Dateigröße und, sofern verfügbar, die Prüfsumme.
+
+Teildaten für die spätere Fortsetzung liegen im Ordner `.storeapphelper-resume` innerhalb des Zielordners. Wenn Sie diese Daten verwerfen möchten, schließen Sie den Assistenten und löschen Sie den Ordner.
+
 ## Onlinedienste und Kompatibilität
 
 - Bei der Namenssuche wird Ihre Eingabe an den Microsoft Store-Katalog für China in vereinfachtem Chinesisch gesendet. App-Namen und Beschreibungen stammen aus dem Store. Einige EXE/MSI-Einträge verweisen auf die offizielle Store-Produktseite. Kostenpflichtige, regional eingeschränkte oder von einer Organisation verwaltete Apps können eine Berechtigung oder eine andere Installationsmethode erfordern.
