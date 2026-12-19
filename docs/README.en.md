@@ -22,6 +22,12 @@ After a failure or cancellation, start the same package download again and use t
 
 Unfinished segments are cached in the `.storeapphelper-resume` folder inside the save location. Close the assistant before deleting that folder to discard pending downloads.
 
+## Automatic download route selection
+
+The assistant requests small byte ranges to compare Microsoft download routes and favors routes that performed better on the current connection. It can compare Microsoft URLs for the same package and checksum. Alternatives for an HTTPS download also use HTTPS. For direct connections it can also test up to two public IP addresses that system DNS returns for the same Microsoft hostname. Downloads using the system proxy continue through that proxy.
+
+If the active route fails temporarily, the assistant tries an available alternative and resumes when the saved chunks can be verified. A single available route uses the regular download flow. Speed tests contact only Microsoft download addresses and use measurements from the device’s current connection. Store searches still use the catalog for China.
+
 ## Online services and compatibility
 
 - Name search sends the text you enter to the Microsoft Store catalog for China in Simplified Chinese. The Store supplies app names and descriptions. Some EXE/MSI entries direct you to the official Store product page. Paid, region-restricted, or organization-managed apps may require appropriate entitlements or another installation method.

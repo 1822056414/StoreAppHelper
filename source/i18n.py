@@ -1912,6 +1912,34 @@ _CATALOG = {
         "Paket wird zusammengesetzt und überprüft…",
         "Объединение частей и проверка пакета…",
     ),
+    "正在测试微软下载路线…": (
+        "Testing Microsoft download routes…",
+        "Microsoft のダウンロード経路をテストしています…",
+        "Test des chemins de téléchargement Microsoft…",
+        "Microsoft-Downloadrouten werden getestet…",
+        "Проверка маршрутов скачивания Microsoft…",
+    ),
+    "已选择微软下载路线 · {route}": (
+        "Microsoft download route selected · {route}",
+        "Microsoft のダウンロード経路を選択 · {route}",
+        "Chemin de téléchargement Microsoft sélectionné · {route}",
+        "Microsoft-Downloadroute ausgewählt · {route}",
+        "Выбран маршрут скачивания Microsoft · {route}",
+    ),
+    "当前下载路线中断，正在尝试备用路线 · {route}": (
+        "Download route interrupted. Trying an alternative · {route}",
+        "ダウンロードが中断されました。別の経路を試しています · {route}",
+        "Téléchargement interrompu. Essai d’un autre chemin · {route}",
+        "Download unterbrochen. Eine alternative Route wird versucht · {route}",
+        "Скачивание прервано. Попытка перейти на другой маршрут · {route}",
+    ),
+    "未找到更合适的微软下载路线，使用原下载地址。": (
+        "Using the original Microsoft download address.",
+        "元の Microsoft ダウンロード URL を使います。",
+        "Utilisation de l’adresse de téléchargement Microsoft d’origine.",
+        "Die ursprüngliche Microsoft-Downloadadresse wird verwendet.",
+        "Используется исходный адрес скачивания Microsoft.",
+    ),
 }
 
 

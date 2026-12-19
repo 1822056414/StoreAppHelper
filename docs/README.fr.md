@@ -22,6 +22,12 @@ En cas d’échec ou d’annulation, relancez le téléchargement du même paque
 
 Les segments conservés pour une reprise se trouvent dans le sous-dossier `.storeapphelper-resume` du dossier de destination. Fermez l’assistant avant de supprimer ce sous-dossier pour abandonner les reprises en attente.
 
+## Choix automatique du chemin de téléchargement
+
+L’assistant demande de petits segments pour comparer les chemins de téléchargement Microsoft et privilégie ceux qui obtiennent les meilleurs résultats sur la connexion actuelle. Il peut comparer des URL Microsoft qui correspondent au même paquet et à la même somme de contrôle. Pour un téléchargement HTTPS, les autres chemins utilisent aussi HTTPS. Avec une connexion directe, il peut aussi tester jusqu’à deux adresses IP publiques renvoyées par le DNS du système pour le même nom d’hôte Microsoft. Les téléchargements qui utilisent le proxy du système continuent de passer par ce proxy.
+
+En cas de panne temporaire, l’assistant essaie un autre chemin disponible. Il reprend le téléchargement si les segments enregistrés peuvent être vérifiés. Si un seul chemin est disponible, le téléchargement suit la procédure habituelle. Les tests de vitesse contactent uniquement les adresses de téléchargement Microsoft et s’effectuent sur la connexion actuelle de l’appareil. La recherche dans le Store utilise toujours le catalogue pour la Chine.
+
 ## Services en ligne et compatibilité
 
 - La recherche par nom transmet votre saisie au catalogue Microsoft Store pour la Chine en chinois simplifié. Les noms et les descriptions proviennent du Store. Certaines entrées EXE/MSI renvoient vers la fiche officielle du Store. Les applications payantes, soumises à des restrictions régionales ou gérées par une organisation peuvent nécessiter des droits spécifiques ou une autre méthode d’installation.

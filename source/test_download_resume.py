@@ -60,6 +60,9 @@ class DownloadResumeTests(unittest.TestCase):
         self.packages = [self.main, self.dependency]
         self.contents = {self.main.filename: self.main_bytes, self.dependency.filename: self.dependency_bytes}
         self.network_files = {self.main.url: self.main_bytes, self.dependency.url: self.dependency_bytes}
+        dns = patch.object(core.cdn_addresses, "address_openers", return_value=[])
+        dns.start()
+        self.addCleanup(dns.stop)
         install = patch.object(core, "install_packages", side_effect=AssertionError("Unexpected deployment"))
         install.start()
         self.addCleanup(install.stop)

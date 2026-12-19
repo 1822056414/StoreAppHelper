@@ -22,6 +22,12 @@ Starten Sie nach einem Fehler oder Abbruch den Download desselben Pakets im selb
 
 Teildaten für die spätere Fortsetzung liegen im Ordner `.storeapphelper-resume` innerhalb des Zielordners. Wenn Sie diese Daten verwerfen möchten, schließen Sie den Assistenten und löschen Sie den Ordner.
 
+## Automatische Auswahl der Downloadroute
+
+Der Assistent ruft kleine Bytebereiche ab, um Microsoft-Downloadrouten zu vergleichen. Er bevorzugt Routen, die über die aktuelle Verbindung besser abschneiden. Er kann Microsoft-URLs für dasselbe Paket und dieselbe Prüfsumme vergleichen. Bei HTTPS-Downloads verwenden auch die Alternativrouten HTTPS. Bei einer direkten Verbindung kann er auch bis zu zwei öffentliche IP-Adressen testen, die das System-DNS zum selben Microsoft-Hostnamen liefert. Downloads über den Systemproxy laufen weiterhin über diesen Proxy.
+
+Bei einem vorübergehenden Ausfall versucht der Assistent eine verfügbare Alternative. Er setzt den Download fort, wenn die gespeicherten Teile überprüft werden können. Steht nur eine Route zur Verfügung, läuft der Download wie gewohnt. Geschwindigkeitstests kontaktieren ausschließlich Microsoft-Downloadadressen über die aktuelle Verbindung des Geräts. Die Store-Suche verwendet weiterhin den Katalog für China.
+
 ## Onlinedienste und Kompatibilität
 
 - Bei der Namenssuche wird Ihre Eingabe an den Microsoft Store-Katalog für China in vereinfachtem Chinesisch gesendet. App-Namen und Beschreibungen stammen aus dem Store. Einige EXE/MSI-Einträge verweisen auf die offizielle Store-Produktseite. Kostenpflichtige, regional eingeschränkte oder von einer Organisation verwaltete Apps können eine Berechtigung oder eine andere Installationsmethode erfordern.

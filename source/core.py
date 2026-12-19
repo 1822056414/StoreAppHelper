@@ -18,16 +18,18 @@ import urllib.parse
 import urllib.request
 import uuid
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from html.parser import HTMLParser
 from pathlib import Path
 from xml.etree import ElementTree as ET
 from i18n import tr
+import cdn_addresses
 import download_state
 import range_transfer
+import route_select
 
 RESOLVER = "https://store.rg-adguard.net/"
-APP_VERSION = "2.4"
+APP_VERSION = "2.5"
 AGENT = f"StoreAppHelper/{APP_VERSION} (Windows)"
 COPYRIGHT_YEAR = 2026
 COPYRIGHT_OWNER = "1822056414"
@@ -53,6 +55,10 @@ class Cancelled(AppError):
 class ExpiredLink(AppError):
     def __init__(self, code):
         super().__init__(tr("下载链接失效或被拒绝（HTTP {code}），请重新解析后下载。", code=code))
+
+
+class DownloadInterrupted(AppError):
+    """A transfer failure for which an alternate approved route may help."""
 
 
 def check_cancel(event):
@@ -155,6 +161,7 @@ class Package:
     ext: str
     sha1: str = ""
     size: str = ""
+    alternate_urls: tuple[str, ...] = ()
 
     @property
     def bundle(self):
@@ -226,7 +233,13 @@ def parse_packages(html: str) -> list[Package]:
             data["arch"] = data["arch"].lower()
             sha = next((c.lower() for c in cells if re.fullmatch(r"[a-fA-F0-9]{40}", c)), "")
             size = next((c for c in reversed(cells) if re.fullmatch(r"[\d., ]+\s*(?:B|KB|MB|GB|KiB|MiB|GiB)", c, re.I)), "")
-            packages[name] = Package(name, url, **data, sha1=sha, size=size)
+            key = name.casefold()
+            previous = packages.get(key)
+            if previous is None or (sha and not previous.sha1):
+                packages[key] = Package(name, url, **data, sha1=sha, size=size)
+            elif (sha and sha == previous.sha1 and len(previous.alternate_urls) < 5
+                  and url not in (previous.url, *previous.alternate_urls)):
+                packages[key] = replace(previous, alternate_urls=(*previous.alternate_urls, url))
     if not packages:
         extra = tr("（已拦截非微软下载链接）") if rejected else ""
         raise AppError(tr("未找到可用的 APPX/MSIX 安装包") + extra + tr("。可能是服务限流、地区限制、应用已下架，或该应用只提供 EXE/MSI。"))
@@ -340,12 +353,79 @@ def _download_ranges(package, url, dest, cache_dir, cancel, emit, opener, sha1):
     except urllib.error.HTTPError as exc:
         if exc.code in (401, 403, 404, 410):
             raise ExpiredLink(exc.code) from exc
-        raise AppError(tr("分段下载中断。已保留进度，请重试。")) from exc
+        raise DownloadInterrupted(tr("分段下载中断。已保留进度，请重试。")) from exc
     except (range_transfer.RangeTransferError, urllib.error.URLError, TimeoutError,
             ConnectionError, http.client.HTTPException) as exc:
-        raise AppError(tr("分段下载中断。已保留进度，请重试。")) from exc
+        raise DownloadInterrupted(tr("分段下载中断。已保留进度，请重试。")) from exc
     finally:
         part.unlink(missing_ok=True)
+
+
+def _route_candidates(package, url, opener, redirect_factory, sha1):
+    primary = route_select.Route(url, opener)
+    routes = [primary]
+    original_scheme = urllib.parse.urlsplit(url).scheme
+    if sha1:
+        for candidate in package.alternate_urls:
+            if original_scheme == "https" and urllib.parse.urlsplit(candidate).scheme != "https":
+                continue
+            normalized = download_url(candidate, allow_http=original_scheme == "http")
+            if normalized not in [item.url for item in routes]:
+                routes.append(route_select.Route(normalized, opener))
+            if len(routes) >= route_select.MAX_ROUTES:
+                return routes
+    for address, pinned in cdn_addresses.address_openers(url, redirect_factory, limit=route_select.MAX_ROUTES - len(routes)):
+        routes.append(route_select.Route(url, pinned, address))
+    return routes
+
+
+def _route_label(route):
+    parsed = urllib.parse.urlsplit(route.url)
+    suffix = f" ({route.address})" if route.address else ""
+    return f"{parsed.scheme.upper()} {parsed.hostname}{suffix}"
+
+
+def _download_on_routes(package, url, dest, cache_dir, cancel, emit, opener, redirect_factory, sha1, discover_routes):
+    routes = (_route_candidates(package, url, opener, redirect_factory, sha1)
+              if discover_routes else [route_select.Route(url, opener)])
+    if len(routes) > 1:
+        emit("download_status", tr("正在测试微软下载路线…"))
+        probes = []
+        routes = route_select.order_routes(
+            routes, validate_url=lambda value: download_url(value, allow_http=bool(sha1)),
+            user_agent=AGENT, cancel=cancel, check_cancel=lambda: check_cancel(cancel), report=probes.append,
+        )
+        if probes:
+            emit("log", tr("已选择微软下载路线 · {route}", route=_route_label(routes[0])))
+        else:
+            emit("log", tr("未找到更合适的微软下载路线，使用原下载地址。"))
+    expired = failure = None
+    for index, route in enumerate(routes):
+        check_cancel(cancel)
+        if index:
+            message = tr("当前下载路线中断，正在尝试备用路线 · {route}", route=_route_label(route))
+            emit("download_status", message)
+            emit("log", message)
+        if urllib.parse.urlsplit(route.url).scheme == "http":
+            emit("log", tr("使用微软 HTTP 分发地址，完成后核对解析结果中的 SHA-1；安装时由 Windows 校验签名。"))
+        try:
+            result = _download_ranges(package, route.url, dest, cache_dir, cancel, emit, route.opener, sha1)
+            if result is None:
+                emit("log", tr("无法使用可验证的分段下载，已切换为普通下载。"))
+                result = _download_single(package, route.url, dest, cancel, emit, route.opener, sha1)
+                if cache_dir.is_dir():
+                    range_transfer.discard(cache_dir)
+        except ExpiredLink as exc:
+            expired = exc
+            continue
+        except DownloadInterrupted as exc:
+            failure = exc
+            continue
+        emit("source_host", urllib.parse.urlsplit(route.url).hostname)
+        return result
+    if expired or failure:
+        raise expired or failure
+    raise AppError(tr("已拒绝非微软下载服务器的链接。"))
 
 
 def download(package, folder, cancel, emit, opener=None, *, cache_root=None):
@@ -358,11 +438,17 @@ def download(package, folder, cancel, emit, opener=None, *, cache_root=None):
     if urllib.parse.urlsplit(package.url).scheme == "http" and not sha1:
         raise AppError(tr("此 HTTP 分发地址缺少预期 SHA-1，请重新在线解析或导入包含校验值的结果 HTML。"))
     url = download_url(package.url, allow_http=bool(sha1))
-    opener = opener or urllib.request.build_opener(SafeRedirect(allow_http=bool(sha1)))
-    if url.startswith("http:"):
-        emit("log", tr("使用微软 HTTP 分发地址，完成后核对解析结果中的 SHA-1；安装时由 Windows 校验签名。"))
+    allow_http = bool(sha1) and url.startswith("http:")
+    discover_routes = opener is None
+
+    def redirect_factory():
+        return SafeRedirect(allow_http=allow_http)
+
+    opener = opener or urllib.request.build_opener(redirect_factory())
 
     if cache_root is None:
+        if allow_http:
+            emit("log", tr("使用微软 HTTP 分发地址，完成后核对解析结果中的 SHA-1；安装时由 Windows 校验签名。"))
         return _download_single(package, url, dest, cancel, emit, opener, sha1)
 
     key = package_key(package)
@@ -376,14 +462,8 @@ def download(package, folder, cancel, emit, opener=None, *, cache_root=None):
                 if digest == sha1 and zipfile.is_zipfile(dest):
                     emit("log", tr("下载已完成的安装包已复用：{filename}", filename=package.filename))
                     return dest, sha256
-            result = _download_ranges(package, url, dest, cache_dir, cancel, emit, opener, sha1)
-            if result is not None:
-                return result
-            emit("log", tr("无法使用可验证的分段下载，已切换为普通下载。"))
-            result = _download_single(package, url, dest, cancel, emit, opener, sha1)
-            if cache_dir.is_dir():
-                range_transfer.discard(cache_dir)
-            return result
+            return _download_on_routes(package, url, dest, cache_dir, cancel, emit, opener,
+                                       redirect_factory, sha1, discover_routes)
     except download_state.DownloadBusy as exc:
         raise AppError(tr("同一安装包正在另一个窗口下载，请等待后重试。")) from exc
 
@@ -398,7 +478,7 @@ def _download_single(package, url, dest, cancel, emit, opener, expected_digest):
             with opener.open(req, timeout=30) as response, part.open("xb") as out:
                 download_url(response.geturl(), allow_http=bool(expected_digest))
                 if getattr(response, "status", 200) != 200 or response.headers.get("Content-Range"):
-                    raise AppError(tr("下载不完整，请重试。"))
+                    raise DownloadInterrupted(tr("下载不完整，请重试。"))
                 length = response.headers.get("Content-Length", "")
                 total = int(length) if length.isdigit() else 0
                 if total and shutil.disk_usage(folder).free < total + 32 * 1024 * 1024:
@@ -421,7 +501,7 @@ def _download_single(package, url, dest, cancel, emit, opener, expected_digest):
                         emit("progress", (package.filename, done, total))
                         last = now
                 if not done or (total and done != total):
-                    raise AppError(tr("下载不完整，请重试。"))
+                    raise DownloadInterrupted(tr("下载不完整，请重试。"))
             check_cancel(cancel)
             if package.sha1 and sha1.hexdigest() != package.sha1.lower():
                 raise AppError(tr("安装包 SHA-1 与解析结果不一致，已停止。请重新解析。"))
@@ -434,10 +514,10 @@ def _download_single(package, url, dest, cancel, emit, opener, expected_digest):
             if exc.code in (401, 403, 404, 410):
                 raise ExpiredLink(exc.code) from exc
             if attempt == 2:
-                raise AppError(tr("下载服务器返回 HTTP {code}。", code=exc.code)) from exc
+                raise DownloadInterrupted(tr("下载服务器返回 HTTP {code}。", code=exc.code)) from exc
         except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.IncompleteRead) as exc:
             if attempt == 2:
-                raise AppError(tr("下载失败：") + str(exc)) from exc
+                raise DownloadInterrupted(tr("下载失败：") + str(exc)) from exc
         finally:
             part.unlink(missing_ok=True)
         emit("log", tr("网络暂时异常，准备第 {attempt} 次尝试…", attempt=attempt + 2))
@@ -652,6 +732,18 @@ def _offline_to_folder(main, packages, folder, arch, install, cancel, emit, inst
     def fetch_file(package):
         nonlocal fresh
 
+        def transfer(item):
+            source_host = urllib.parse.urlsplit(item.url).hostname
+
+            def events(kind, data):
+                nonlocal source_host
+                if kind == "source_host":
+                    source_host = data
+                else:
+                    emit(kind, data)
+
+            return download(item, folder, cancel, events, cache_root=cache_root), source_host
+
         def match(candidate):
             return (candidate.filename.casefold() == package.filename.casefold()
                     and expected_sha1(candidate) == expected_sha1(package))
@@ -659,7 +751,7 @@ def _offline_to_folder(main, packages, folder, arch, install, cancel, emit, inst
         if fresh is not None:
             package = next((candidate for candidate in fresh if match(candidate)), package)
         try:
-            return download(package, folder, cancel, emit, cache_root=cache_root), package.url
+            return transfer(package)
         except ExpiredLink:
             if refresh is None or fresh is not None:
                 raise
@@ -667,9 +759,9 @@ def _offline_to_folder(main, packages, folder, arch, install, cancel, emit, inst
             emit("log", tr("正在刷新失效的微软下载链接…"))
             fresh = list(refresh())
             replacement = next((candidate for candidate in fresh if match(candidate)), None)
-            if replacement is None or replacement.url == package.url:
+            if replacement is None or (replacement.url, replacement.alternate_urls) == (package.url, package.alternate_urls):
                 raise
-            return download(replacement, folder, cancel, emit, cache_root=cache_root), replacement.url
+            return transfer(replacement)
 
     def fetch(package, requirement=None):
         check_cancel(cancel)
@@ -681,7 +773,7 @@ def _offline_to_folder(main, packages, folder, arch, install, cancel, emit, inst
             if len(visited) + len(visiting) >= 80:
                 raise AppError(tr("依赖数量超出限制。"))
             emit("log", tr("正在下载 ") + package.filename)
-            (path, digest), source_url = fetch_file(package)
+            (path, digest), source_host = fetch_file(package)
             manifest_arch = requirement["arch"] if requirement and requirement["arch"] != "neutral" else arch
             manifest = read_manifest(path, manifest_arch)
             if manifest.name.lower() != package.name.lower():
@@ -707,7 +799,7 @@ def _offline_to_folder(main, packages, folder, arch, install, cancel, emit, inst
             visited[package.filename] = path, manifest
             paths.append(path)
             records.append({"file": path.name, "name": manifest.name, "version": manifest.version,
-                            "publisher": manifest.publisher, "sha256": digest, "source_host": urllib.parse.urlsplit(source_url).hostname})
+                            "publisher": manifest.publisher, "sha256": digest, "source_host": source_host})
         if requirement is not None:
             if (not manifest.framework or manifest.name.lower() != requirement["name"].lower()
                     or version_tuple(manifest.version) < version_tuple(requirement["version"])
