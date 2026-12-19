@@ -30,11 +30,13 @@ import range_transfer
 import route_select
 
 RESOLVER = "https://store.rg-adguard.net/"
-APP_VERSION = "2.6"
+APP_VERSION = "2.7"
 AGENT = f"StoreAppHelper/{APP_VERSION} (Windows)"
 COPYRIGHT_YEAR = 2026
 COPYRIGHT_OWNER = "1822056414"
 PROJECT_URL = "https://github.com/1822056414/StoreAppHelper"
+DOWNLOAD_CONNECTION_OPTIONS = (4, 8, 16)
+DEFAULT_CONNECTIONS = DOWNLOAD_CONNECTION_OPTIONS[0]
 EXTENSIONS = ("appx", "msix", "appxbundle", "msixbundle")
 PACKAGE_RE = re.compile(
     r"^(?P<name>[A-Za-z0-9.-]+)_(?P<version>\d+\.\d+\.\d+\.\d+)_"
@@ -333,7 +335,8 @@ def file_digests(path, cancel):
     return sha1.hexdigest(), sha256.hexdigest()
 
 
-def _download_ranges(package, url, dest, cache_dir, cancel, emit, opener, sha1):
+def _download_ranges(package, url, dest, cache_dir, cancel, emit, opener, sha1, *,
+                     max_connections=DEFAULT_CONNECTIONS, alternates=()):
     part = dest.with_name(dest.name + "." + uuid.uuid4().hex + ".part")
 
     def progress(done, total):
@@ -350,12 +353,17 @@ def _download_ranges(package, url, dest, cache_dir, cancel, emit, opener, sha1):
         emit("download_status", message)
         emit("log", message)
 
+    def sources_started(count):
+        if count > 1:
+            emit("log", tr("多路线分段下载 · {count} 条路线", count=count))
+
     try:
         ranged = range_transfer.download(
             url, part, sha1=sha1, cache_dir=cache_dir, cancel=cancel, opener=opener,
             validate_url=lambda value: download_url(value, allow_http=bool(sha1)),
             user_agent=AGENT, progress=progress, started=started,
             check_cancel=lambda: check_cancel(cancel), assembling=assembling,
+            max_connections=max_connections, alternates=alternates, sources_started=sources_started,
         )
         if not ranged:
             return None
@@ -439,12 +447,13 @@ def _download_target(package):
 
 
 def _order_routes(routes, cancel, sha1):
-    probes = []
+    compatible = []
     ordered = route_select.order_routes(
         routes, validate_url=lambda value: download_url(value, allow_http=bool(sha1)),
-        user_agent=AGENT, cancel=cancel, check_cancel=lambda: check_cancel(cancel), report=probes.append,
+        user_agent=AGENT, cancel=cancel, check_cancel=lambda: check_cancel(cancel),
+        compatible=compatible.append,
     )
-    return ordered, bool(probes)
+    return ordered, compatible
 
 
 def available_routes(package, cancel, *, test=False):
@@ -459,15 +468,16 @@ def available_routes(package, cancel, *, test=False):
     label_counts = Counter(labels)
     label_by_route = {(route.url, route.address): (f"{label} · {index + 1}" if label_counts[label] > 1 else label)
                       for index, (route, label) in enumerate(zip(routes, labels))}
-    ordered, probed = _order_routes(routes, cancel, sha1) if test else (routes, False)
+    ordered, compatible = _order_routes(routes, cancel, sha1) if test else (routes, [])
     return [RouteDescriptor(identifiers[route.url, route.address], label_by_route[route.url, route.address],
-                            probed and index == 0) for index, route in enumerate(ordered)]
+                            bool(compatible) and index == 0) for index, route in enumerate(ordered)]
 
 
 def _download_on_routes(package, url, dest, cache_dir, cancel, emit, opener, redirect_factory, sha1, discover_routes,
-                        route_choice):
+                        route_choice, max_connections):
     routes = (_route_candidates(package, url, opener, redirect_factory, sha1, strict=route_choice is not None)
               if discover_routes else [route_select.Route(url, opener)])
+    compatible = []
     if route_choice is not None:
         chosen = next((route for key, route in _identified_routes(package, routes) if route_choice == key), None)
         if chosen is None:
@@ -478,8 +488,8 @@ def _download_on_routes(package, url, dest, cache_dir, cancel, emit, opener, red
         emit("log", message)
     elif len(routes) > 1:
         emit("download_status", tr("正在测试微软下载路线…"))
-        routes, probed = _order_routes(routes, cancel, sha1)
-        if probed:
+        routes, compatible = _order_routes(routes, cancel, sha1)
+        if compatible:
             emit("log", tr("已选择微软下载路线 · {route}", route=_route_label(routes[0])))
         else:
             emit("log", tr("未找到更合适的微软下载路线，使用原下载地址。"))
@@ -493,7 +503,13 @@ def _download_on_routes(package, url, dest, cache_dir, cancel, emit, opener, red
         if urllib.parse.urlsplit(route.url).scheme == "http":
             emit("log", tr("使用微软 HTTP 分发地址，完成后核对解析结果中的 SHA-1；安装时由 Windows 校验签名。"))
         try:
-            result = _download_ranges(package, route.url, dest, cache_dir, cancel, emit, route.opener, sha1)
+            alternates = ()
+            if sha1 and route_choice is None and index == 0 and compatible:
+                alternates = tuple((alt.url, alt.opener) for alt in compatible if alt != route)
+            result = _download_ranges(
+                package, route.url, dest, cache_dir, cancel, emit, route.opener, sha1,
+                max_connections=max_connections, alternates=alternates,
+            )
             if result is None:
                 emit("log", tr("无法使用可验证的分段下载，已切换为普通下载。"))
                 result = _download_single(package, route.url, dest, cancel, emit, route.opener, sha1)
@@ -518,7 +534,8 @@ def _download_on_routes(package, url, dest, cache_dir, cancel, emit, opener, red
     raise AppError(tr("已拒绝非微软下载服务器的链接。"))
 
 
-def download(package, folder, cancel, emit, opener=None, *, cache_root=None, route_choice=None):
+def download(package, folder, cancel, emit, opener=None, *, cache_root=None, route_choice=None,
+             max_connections=DEFAULT_CONNECTIONS):
     folder = Path(folder)
     url, sha1, redirect_factory = _download_target(package)
     folder.mkdir(parents=True, exist_ok=True)
@@ -526,7 +543,7 @@ def download(package, folder, cancel, emit, opener=None, *, cache_root=None, rou
     discover_routes = opener is None
     opener = opener or urllib.request.build_opener(redirect_factory())
 
-    if cache_root is None and route_choice is None:
+    if cache_root is None and route_choice is None and max_connections == DEFAULT_CONNECTIONS:
         if url.startswith("http:"):
             emit("log", tr("使用微软 HTTP 分发地址，完成后核对解析结果中的 SHA-1；安装时由 Windows 校验签名。"))
         return _download_single(package, url, dest, cancel, emit, opener, sha1)
@@ -543,7 +560,7 @@ def download(package, folder, cancel, emit, opener=None, *, cache_root=None, rou
                     emit("log", tr("下载已完成的安装包已复用：{filename}", filename=package.filename))
                     return dest, sha256
             return _download_on_routes(package, url, dest, cache_dir, cancel, emit, opener,
-                                       redirect_factory, sha1, discover_routes, route_choice)
+                                       redirect_factory, sha1, discover_routes, route_choice, max_connections)
     except download_state.DownloadBusy as exc:
         raise AppError(tr("同一安装包正在另一个窗口下载，请等待后重试。")) from exc
 
@@ -792,7 +809,7 @@ def installation_hint(output, force_shutdown=False):
 
 
 def offline_workflow(main, packages, target, arch, install, cancel, emit, installed=None, force_shutdown=False,
-                     *, refresh=None, route_choice=None):
+                     *, refresh=None, route_choice=None, max_connections=DEFAULT_CONNECTIONS):
     if install and arch != system_arch():
         raise AppError(tr("目标架构与当前电脑不同，只能下载，不能在本机安装。"))
     target = Path(target)
@@ -800,12 +817,13 @@ def offline_workflow(main, packages, target, arch, install, cancel, emit, instal
     try:
         with download_state.job_folder(target, job_key) as folder:
             return _offline_to_folder(main, packages, folder, arch, install, cancel, emit, installed, force_shutdown,
-                                      refresh, route_choice)
+                                      refresh, route_choice, max_connections)
     except download_state.DownloadBusy as exc:
         raise AppError(tr("同一安装包正在另一个窗口下载，请等待后重试。")) from exc
 
 
-def _offline_to_folder(main, packages, folder, arch, install, cancel, emit, installed, force_shutdown, refresh, route_choice):
+def _offline_to_folder(main, packages, folder, arch, install, cancel, emit, installed, force_shutdown,
+                       refresh, route_choice, max_connections):
     emit("folder", str(folder))
     cache_root = folder.parent / download_state.CACHE_NAME
     hashes, paths, visited, visiting, records = {}, [], {}, set(), []
@@ -825,6 +843,8 @@ def _offline_to_folder(main, packages, folder, arch, install, cancel, emit, inst
                     emit(kind, data)
 
             route_options = {"route_choice": choice} if choice is not None else {}
+            if max_connections != DEFAULT_CONNECTIONS:
+                route_options["max_connections"] = max_connections
             return download(item, folder, cancel, events, cache_root=cache_root, **route_options), source_host
 
         def match(candidate):

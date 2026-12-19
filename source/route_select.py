@@ -109,12 +109,14 @@ def _probe(route, validate_url, user_agent, check_running):
         return None
 
 
-def order_routes(routes, *, validate_url, user_agent, cancel, check_cancel, report=lambda _: None):
+def order_routes(routes, *, validate_url, user_agent, cancel, check_cancel, report=lambda _: None,
+                 compatible=lambda _: None):
     """Return candidate routes in observed preference order.
 
     The caller must establish candidate package identity and supply a redirect-
     validating opener. Probe failures leave candidates eligible for retries;
     inconsistent successful responses are excluded. A lone route incurs no probe.
+    The compatible callback receives only routes with matching probe data.
     """
     check_cancel()
     candidates = []
@@ -184,5 +186,7 @@ def order_routes(routes, *, validate_url, user_agent, cancel, check_cancel, repo
     if fastest_time <= first_time * FASTER_RATIO and first_time - fastest_time >= MIN_ADVANTAGE:
         proven.remove(fastest)
         proven.insert(0, fastest)
+    for index in proven:
+        compatible(candidates[index])
     unproven = [index for index in range(len(candidates)) if index not in measured]
     return [candidates[index] for index in proven + unproven]

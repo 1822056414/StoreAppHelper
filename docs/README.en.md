@@ -16,7 +16,9 @@ Deployment uses Windows PowerShell’s `Add-AppxPackage` for the current user. W
 
 ## Parallel downloads and resuming
 
-The assistant automatically uses up to four parallel connections for large packages when the Microsoft server supports byte ranges. It uses a regular download when the server does not support ranges.
+Open the **Download settings** menu and set the parallel connection limit to 4, 8, or 16. The default is 4. This setting applies to the current session for downloads from lookup results and pasted Microsoft HTTPS links.
+
+When the Microsoft server supports byte ranges, the assistant assigns a new segment whenever a connection finishes one. A single route can carry parallel connections. The actual connection count depends on the package size and the number of segments left to download. Try a lower limit if the server throttles concurrent downloads. The assistant uses a regular download when the server does not support ranges.
 
 After a failure or cancellation, start the same package download again and use the same save location. If a Store link expires, the assistant tries to refresh it once. If that fails, retrieve fresh links and select the same version and architecture. The assistant resumes when it can identify the file as the same one. It checks the completed file’s length and any available checksum.
 
@@ -29,6 +31,8 @@ After retrieving package links or importing HTML results, select the main packag
 A manual choice applies to that main package in the current session. Dependencies still use automatic routes. If the selected route becomes unavailable, click **Refresh routes** and choose another route or switch back to automatic.
 
 ### Automatic mode
+
+The assistant can download different segments over multiple routes when their package checksums and test segments match. In manual mode, all parallel connections use the selected route.
 
 The assistant requests small byte ranges to compare Microsoft download routes and favors routes that performed better on the current connection. It can compare Microsoft URLs for the same package and checksum. Alternatives for an HTTPS download also use HTTPS. For direct connections it can also test up to two public IP addresses that system DNS returns for the same Microsoft hostname. Downloads using the system proxy continue through that proxy.
 

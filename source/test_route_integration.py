@@ -50,7 +50,7 @@ class RouteIntegrationTests(unittest.TestCase):
         routes = [Route(HOST, object()), Route(ALTERNATE, object())]
         attempts = []
 
-        def fetch(package, url, dest, cache_dir, cancel, emit, opener, sha1):
+        def fetch(package, url, dest, cache_dir, cancel, emit, opener, sha1, **options):
             attempts.append((url, cache_dir, sha1))
             if url == HOST:
                 raise core.DownloadInterrupted("temporary")
@@ -77,6 +77,28 @@ class RouteIntegrationTests(unittest.TestCase):
             with self.assertRaisesRegex(core.AppError, "digest mismatch"):
                 core.offline_workflow(pkg(), [pkg()], target, "x64", False, threading.Event(), lambda *_: None)
             fetch.assert_called_once()
+
+    def test_auto_passes_only_matching_routes_to_parallel_transfer(self):
+        content = appx()
+        package = pkg(sha1=hashlib.sha1(content).hexdigest())
+        primary = Route(HOST, object())
+        compatible = Route(ALTERNATE, object())
+        unproven = Route(HOST + "?temporary", object())
+        routes = [primary, compatible, unproven]
+
+        def fetch(package, url, dest, cache_dir, cancel, emit, opener, sha1, **options):
+            self.assertEqual(options["max_connections"], 16)
+            self.assertEqual(options["alternates"], ((compatible.url, compatible.opener),))
+            dest.write_bytes(content)
+            return dest, hashlib.sha256(content).hexdigest()
+
+        with (tempfile.TemporaryDirectory() as target,
+              patch.object(core, "_route_candidates", return_value=routes),
+              patch.object(core, "_order_routes", return_value=(routes, [primary, compatible])),
+              patch.object(core, "_download_ranges", side_effect=fetch) as transfer):
+            core.offline_workflow(package, [package], target, "x64", False, threading.Event(),
+                                  lambda *_: None, max_connections=16)
+            transfer.assert_called_once()
 
 
 if __name__ == "__main__":

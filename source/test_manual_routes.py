@@ -70,6 +70,7 @@ class ManualRouteTests(unittest.TestCase):
                 self.run_workflow(choice)
         transfer.assert_called_once()
         self.assertIs(transfer.call_args.args[-2], self.pinned)
+        self.assertEqual(transfer.call_args.kwargs["alternates"], ())
         measure.assert_not_called()
 
     def test_refreshed_query_keeps_same_pin_checkpoint_and_automatic_dependencies(self):
@@ -80,7 +81,7 @@ class ManualRouteTests(unittest.TestCase):
         def discover(package, *args, **kwargs):
             return self.routes(package) if package.name == self.main.name else [Route(package.url, self.primary)]
 
-        def transfer(package, url, dest, cache, cancel, emit, opener, sha1):
+        def transfer(package, url, dest, cache, cancel, emit, opener, sha1, **options):
             attempts.append((url, cache, opener))
             if package == self.main:
                 raise core.ExpiredLink(403)

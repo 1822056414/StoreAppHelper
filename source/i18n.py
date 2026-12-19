@@ -2066,6 +2066,27 @@ _CATALOG = {
         "Die zuletzt gewählte Route ist derzeit nicht verfügbar. Wählen Sie erneut.",
         "Ранее выбранный маршрут сейчас недоступен. Выберите маршрут заново.",
     ),
+    "下载设置": (
+        "Download settings",
+        "ダウンロード設定",
+        "Paramètres de téléchargement",
+        "Downloadoptionen",
+        "Настройки скачивания",
+    ),
+    "最多 {count} 个并行连接": (
+        "Up to {count} parallel connections",
+        "並列接続は最大 {count} 本",
+        "Jusqu’à {count} connexions parallèles",
+        "Bis zu {count} parallele Verbindungen",
+        "До {count} параллельных подключений",
+    ),
+    "多路线分段下载 · {count} 条路线": (
+        "Segmented download · Routes in use: {count}",
+        "複数経路で分割ダウンロード · 経路数 {count}",
+        "Téléchargement par segments · Routes utilisées : {count}",
+        "Download in Abschnitten · Genutzte Routen: {count}",
+        "Скачивание по частям · Используемых маршрутов: {count}",
+    ),
 }
 
 

@@ -53,6 +53,7 @@ class RouteSelectionTests(unittest.TestCase):
     def setUp(self):
         self.cancel = Event()
         self.reported = []
+        self.compatible = []
 
     def check_cancel(self):
         if self.cancel.is_set():
@@ -67,7 +68,8 @@ class RouteSelectionTests(unittest.TestCase):
 
     def select(self, routes):
         return order_routes(routes, validate_url=self.validate_url, user_agent="FixtureAgent",
-                            cancel=self.cancel, check_cancel=self.check_cancel, report=self.reported.append)
+                            cancel=self.cancel, check_cancel=self.check_cancel, report=self.reported.append,
+                            compatible=self.compatible.append)
 
     def test_single_normalized_route_does_not_make_an_extra_request(self):
         opener = _Opener()
@@ -83,6 +85,7 @@ class RouteSelectionTests(unittest.TestCase):
         initial = Route(PREFERRED, _Opener(seconds=.26, barrier=barrier))
         other = Route(PREFERRED, _Opener(barrier=barrier), "192.0.2.20")
         self.assertEqual(self.select([initial, other]), [other, initial])
+        self.assertEqual(self.compatible, [other, initial])
         self.assertEqual(other.opener.calls, [(PREFERRED, "bytes=0-65535", "identity")])
         self.assertEqual(self.reported[1].address, "192.0.2.20")
         self.assertEqual(self.reported[1].route, "https://tlu.dl.delivery.mp.microsoft.com")
@@ -98,6 +101,7 @@ class RouteSelectionTests(unittest.TestCase):
         wrong_prefix = Route(PREFERRED, _Opener(body=b"b" * SAMPLE_BYTES), "192.0.2.23")
         self.assertEqual(self.select([initial, wrong_size, wrong_prefix]), [initial])
         self.assertEqual(len(self.reported), 1)
+        self.assertEqual(self.compatible, [initial])
 
     def test_full_response_short_body_and_invalid_redirect_are_unproven(self):
         full = Route(PREFERRED, _Opener(reason=200))
@@ -106,6 +110,7 @@ class RouteSelectionTests(unittest.TestCase):
         validated_order = [full, short, redirected]
         self.assertEqual(self.select(validated_order), validated_order)
         self.assertEqual(self.reported, [])
+        self.assertEqual(self.compatible, [])
 
     def test_valid_sample_can_lead_when_preferred_route_cannot_be_measured(self):
         initial = Route(PREFERRED, _Opener(reason=200))

@@ -232,6 +232,7 @@ class App(tk.Tk):
         self.force_shutdown = tk.BooleanVar(value=False)
         self.input_url = tk.StringVar()
         self.arch = tk.StringVar(value=core.system_arch())
+        self.download_connections = tk.IntVar(value=core.DEFAULT_CONNECTIONS)
         self.ring = tk.StringVar(value="Retail")
         self.output_dir = tk.StringVar(value=str(Path.home() / "Downloads" / "StoreAppHelper"))
         self.status = tk.StringVar(value=tr("就绪 · 选择已下载的安装包，即可检查安装或更新"))
@@ -287,6 +288,12 @@ class App(tk.Tk):
             languages.add_radiobutton(label=label, value=code, variable=self.language_choice,
                                       command=lambda selection=code: self.change_language(selection))
         self.menu.add_cascade(label=tr("语言"), menu=languages)
+        downloads = tk.Menu(self.menu, tearoff=False)
+        for count in core.DOWNLOAD_CONNECTION_OPTIONS:
+            downloads.add_radiobutton(label=tr("最多 {count} 个并行连接", count=count),
+                                      value=count, variable=self.download_connections)
+        self.menu.add_cascade(label=tr("下载设置"), menu=downloads)
+        self.download_menu_index = self.menu.index("end")
         self.menu.add_command(label=tr("关于"), command=self.about)
         self.configure(menu=self.menu)
         self.content = ttk.Frame(self)
@@ -713,6 +720,7 @@ class App(tk.Tk):
         if force_shutdown is None:
             return
         choice = self.route_choices.get(self.route_key(package))
+        max_connections = self.download_connections.get()
         context = self.result_context
         refresh = None
         if context is not None and context[0] != "import":
@@ -730,7 +738,8 @@ class App(tk.Tk):
             installed = local_ops.inventory() if install else None
             result = core.offline_workflow(package, packages, target, arch, False, self.cancel_event, forward,
                                            installed=installed, refresh=refresh,
-                                           route_choice=choice.id if choice else None)
+                                           route_choice=choice.id if choice else None,
+                                           max_connections=max_connections)
             if install:
                 plan = local_ops.analyze(Path(folders[-1]) / package.filename, installed=installed, cancel=self.cancel_event, emit=self.emit)
                 self.emit("plan", plan)
@@ -762,9 +771,11 @@ class App(tk.Tk):
             if not text or not target or not Path(target).is_absolute():
                 messagebox.showerror(tr("检查输入"), tr("请填写下载链接，并在主界面选择有效保存目录。"), parent=dialog)
                 return
+            max_connections = self.download_connections.get()
             dialog.destroy()
             def task():
-                path = remote_ops.direct_downloads(text, target, self.cancel_event, self.emit)
+                path = remote_ops.direct_downloads(text, target, self.cancel_event, self.emit,
+                                                  max_connections=max_connections)
                 plan = local_ops.analyze(path, cancel=self.cancel_event, emit=self.emit)
                 self.emit("plan", plan)
                 return tr("直链下载完成 · {action}", action=tr("请处理依赖提示" if plan.issues else "检查结果已显示，可安装或更新"))
@@ -779,6 +790,7 @@ class App(tk.Tk):
         for widget in self.widgets:
             widget.configure(state="disabled" if self.busy else "normal")
         self.menu.entryconfigure(0, state="disabled" if self.busy else "normal")
+        self.menu.entryconfigure(self.download_menu_index, state="disabled" if self.busy else "normal")
         self.arch_box.configure(state="disabled" if self.busy else "readonly")
         self.ring_box.configure(state="disabled" if self.busy else "readonly")
         ready = bool(self.local_plan and self.local_plan.ready)

@@ -1,24 +1,29 @@
 """Bounded HTTP range downloads with persistent per-range checkpoints."""
 
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 import hashlib
-from http.client import IncompleteRead
+from http.client import HTTPException, IncompleteRead
 import json
 import os
 from pathlib import Path
 import re
 import shutil
 import stat
-from threading import Event, Lock
+from threading import Condition, Event
 import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
 
 
 MAX_WORKERS = 4
+MAX_CONNECTIONS = 16
+MAX_SOURCES = 3
 MAX_PARTS = 256
+MAX_SPLITS = 256
 MIN_PART_SIZE = 512 * 1024
+MIN_SPLIT_SIZE = 512 * 1024
 TARGET_PART_SIZE = 8 * 1024 * 1024
 READ_SIZE = 128 * 1024
 SOCKET_TIMEOUT = 15
@@ -29,7 +34,8 @@ STRONG_TAG = re.compile(r'"[\x21\x23-\x7e\x80-\xff]*"')
 UNSUPPORTED = {400, 405, 416, 501}
 RETRYABLE_HTTP = {408, 429, 500, 502, 503, 504}
 CHECKPOINT_DIR = re.compile(r"range-v1-[a-f0-9]{64}")
-CHECKPOINT_PART = re.compile(r"[0-9]{3}\.part")
+CHECKPOINT_PART = re.compile(r"[0-9]{3}(?:-[0-9]{18})?\.part")
+SPLIT_PART = re.compile(r"([0-9]{3})-([0-9]{18})\.part")
 
 
 class RangeTransferError(Exception):
@@ -59,18 +65,32 @@ class _Representation:
     tag: str
 
 
-@dataclass(frozen=True)
+@dataclass
+class _Source:
+    url: str
+    opener: object
+    remote: _Representation
+    paused_until: float = 0.0
+
+
+@dataclass(eq=False)
 class _Part:
     start: int
     end: int
     path: Path
+    index: int = 0
+    saved: int = 0
 
     @property
     def size(self):
         return self.end - self.start + 1
 
+    @property
+    def remaining(self):
+        return self.size - self.saved
 
-def _send(opener, url, agent, start, end, tag=""):
+
+def _send(opener, url, agent, start, end, tag="", timeout=SOCKET_TIMEOUT):
     headers = {
         "User-Agent": agent,
         "Accept-Encoding": "identity",
@@ -79,7 +99,7 @@ def _send(opener, url, agent, start, end, tag=""):
     if tag:
         headers["If-Range"] = tag
     try:
-        return opener.open(Request(url, headers=headers), timeout=SOCKET_TIMEOUT)
+        return opener.open(Request(url, headers=headers), timeout=timeout)
     except HTTPError as exc:
         exc.close()
         if exc.code in UNSUPPORTED:
@@ -148,6 +168,34 @@ def _saved_bytes(part):
     return info.st_size
 
 
+def _load_parts(parts_dir, part_size, total):
+    parts = []
+    offsets = [[] for _ in range(0, total, part_size)]
+    splits = 0
+    for path in parts_dir.iterdir():
+        match = SPLIT_PART.fullmatch(path.name)
+        if match is None:
+            continue
+        index, offset = map(int, match.groups())
+        if index >= len(offsets) or not 0 < offset < min(part_size, total - index * part_size):
+            raise RangeTransferError("Invalid checkpoint split")
+        offsets[index].append((offset, path))
+        splits += 1
+        if splits > MAX_SPLITS:
+            raise RangeTransferError("Too many checkpoint splits")
+    for index, cuts in enumerate(offsets):
+        first = index * part_size
+        end = min(total, first + part_size)
+        start, path = first, parts_dir / f"{index:03}.part"
+        for offset, new_path in sorted(cuts):
+            parts.append(_Part(start, first + offset - 1, path, index))
+            start, path = first + offset, new_path
+        parts.append(_Part(start, end - 1, path, index))
+    for part in parts:
+        part.saved = _saved_bytes(part)
+    return parts, splits
+
+
 def _check_space(parts_dir, target_dir, needed, total):
     if parts_dir.stat().st_dev == target_dir.stat().st_dev:
         if shutil.disk_usage(target_dir).free < needed + total + FREE_SPACE_MARGIN:
@@ -157,46 +205,133 @@ def _check_space(parts_dir, target_dir, needed, total):
         raise RangeDiskSpaceError
 
 
-def _transfer_part(part, remote, url, sha1, opener, validate_url, agent, cancel, check, advance):
-    for attempt in range(ATTEMPTS):
-        check()
-        start = part.start + _saved_bytes(part)
-        if start > part.end:
-            return
+def _probe(url, opener, agent, validate_url, timeout=SOCKET_TIMEOUT):
+    with _send(opener, url, agent, 0, 0, timeout=timeout) as response:
+        return _Source(url, opener, _describe(response, 0, 0, validate_url))
+
+
+def _download_sources(primary, alternates, sha1, agent, validate_url, check_cancel):
+    if not sha1 or not alternates:
+        return [primary]
+    identities = {(primary.url, id(primary.opener))}
+    candidates = []
+    for url, opener in alternates:
+        identity = (url, id(opener))
+        if identity in identities:
+            continue
+        identities.add(identity)
+        candidates.append((url, opener))
+        if len(candidates) == MAX_SOURCES - 1:
+            break
+    if not candidates:
+        return [primary]
+
+    def compatible(candidate):
+        url, opener = candidate
         try:
-            with _send(opener, url, agent, start, part.end, remote.tag) as response:
-                current = _describe(response, start, part.end, validate_url)
-                if (current.total != remote.total or
-                    (remote.tag and current.tag != remote.tag) or
-                    (not sha1 and current.url != remote.url)):
+            source = _probe(url, opener, agent, validate_url, timeout=4)
+        except (_RangeUnavailable, URLError, TimeoutError, ConnectionError, HTTPException):
+            return None
+        return source if source.remote.total == primary.remote.total else None
+
+    with ThreadPoolExecutor(max_workers=len(candidates)) as pool:
+        results = list(pool.map(compatible, candidates))
+    check_cancel()
+    return [primary, *(source for source in results if source is not None)]
+
+
+def _read_range(part, source, sha1, validate_url, agent, check, gate, advance):
+    with gate:
+        start, end = part.start + part.saved, part.end
+    if start > end:
+        return
+    remote = source.remote
+    with _send(source.opener, source.url, agent, start, end, remote.tag) as response:
+        current = _describe(response, start, end, validate_url)
+        if (current.total != remote.total or (remote.tag and current.tag != remote.tag) or
+            (not sha1 and current.url != remote.url)):
+            raise _RangeUnavailable
+        with part.path.open("ab") as checkpoint:
+            read = getattr(response, "read1", response.read)
+            while True:
+                check()
+                with gate:
+                    length = min(READ_SIZE, part.remaining)
+                if not length:
+                    return
+                interrupted = False
+                try:
+                    chunk = read(length)
+                except IncompleteRead as exc:
+                    chunk, interrupted = exc.partial, True
+                if not chunk:
+                    raise _ShortRead
+                if len(chunk) > length:
                     raise _RangeUnavailable
-                with part.path.open("ab") as checkpoint:
-                    remaining = part.end - start + 1
-                    read = getattr(response, "read1", response.read)
-                    while remaining:
-                        check()
-                        interrupted = False
-                        try:
-                            chunk = read(min(READ_SIZE, remaining))
-                        except IncompleteRead as exc:
-                            chunk, interrupted = exc.partial, True
-                        if not chunk:
-                            raise _ShortRead
-                        if len(chunk) > remaining:
-                            raise _RangeUnavailable
-                        checkpoint.write(chunk)
-                        remaining -= len(chunk)
-                        advance(len(chunk))
-                        if interrupted and remaining:
-                            raise _ShortRead
-                return
+                with gate:
+                    # An idle worker may have taken the tail while this read was
+                    # waiting on the socket. Never write bytes into its interval.
+                    chunk = chunk[:part.remaining]
+                    checkpoint.write(chunk)
+                    part.saved += len(chunk)
+                    advance(len(chunk))
+                    if interrupted and part.remaining:
+                        raise _ShortRead
+
+
+def _ready_source(available, cancel, check, gate):
+    while True:
+        check()
+        with gate:
+            now = time.monotonic()
+            for _ in range(len(available)):
+                candidate = available.popleft()
+                if candidate.paused_until <= now:
+                    return candidate
+                available.append(candidate)
+            until = min(candidate.paused_until for candidate in available)
+        if until == float("inf"):
+            return None
+        cancel.wait(max(0, min(until - now, .1)))
+
+
+def _transfer_part(part, sources, worker, sha1, validate_url, agent, cancel, check, gate, advance):
+    start = worker % len(sources)
+    available = deque(sources[start:] + sources[:start])
+    failure = None
+    expired = None
+    for attempt in range(ATTEMPTS):
+        source = _ready_source(available, cancel, check, gate)
+        if source is None:
+            break
+        try:
+            _read_range(part, source, sha1, validate_url, agent, check, gate, advance)
+            return
+        except _RangeUnavailable as exc:
+            failure = failure or exc
         except HTTPError as exc:
-            if exc.code not in RETRYABLE_HTTP or attempt == ATTEMPTS - 1:
-                raise
-        except (_ShortRead, URLError, TimeoutError, ConnectionError) as exc:
-            if attempt == ATTEMPTS - 1:
-                raise RangeTransferError("Incomplete range transfer") from exc
-        cancel.wait(attempt + 1)
+            failure = exc
+            if exc.code in (401, 403, 404, 410):
+                expired = exc
+            if exc.code in (429, 503):
+                # Share the server's cooldown with other workers using this
+                # endpoint. Avoid any more requests this run for a long wait.
+                raw = exc.headers.get("Retry-After", "").strip() if exc.headers else ""
+                delay = max(attempt + 2, int(raw)) if re.fullmatch(r"[0-9]{1,8}", raw) else attempt + 2
+                until = time.monotonic() + delay if delay <= SOCKET_TIMEOUT else float("inf")
+                with gate:
+                    source.paused_until = max(source.paused_until, until)
+            if exc.code in RETRYABLE_HTTP:
+                available.append(source)
+        except (_ShortRead, URLError, TimeoutError, ConnectionError, HTTPException) as exc:
+            failure = RangeTransferError("Incomplete range transfer")
+            failure.__cause__ = exc
+            available.append(source)
+        if not available:
+            break
+        if len(sources) == 1 and attempt + 1 < ATTEMPTS:
+            cancel.wait(attempt + 1)
+    raise expired or failure or RangeTransferError("All download sources are throttled")
 
 
 def _assemble(parts, dest, check_cancel):
@@ -216,17 +351,90 @@ def _assemble(parts, dest, check_cancel):
         raise
 
 
+def _fetch_pending(parts, splits, workers, part_size, sources, sha1, cancel, validate_url, user_agent,
+                   progress, check_cancel):
+    pending = deque(part for part in parts if part.remaining)
+    gate, stop = Condition(), Event()
+    active = set()
+    total = sources[0].remote.total
+    done = sum(part.saved for part in parts)
+    last_update = time.monotonic()
+
+    def check():
+        check_cancel()
+        if stop.is_set():
+            raise _Stopped
+
+    def advance(count):
+        nonlocal done, last_update
+        done += count
+        now = time.monotonic()
+        if now - last_update >= .15:
+            progress(done, total)
+            last_update = now
+
+    def claim():
+        nonlocal splits
+        with gate:
+            while True:
+                check()
+                if pending:
+                    part = pending.popleft()
+                    active.add(part)
+                    return part
+                if not active:
+                    return None
+                slow = max(active, key=lambda part: (part.remaining, -part.start))
+                if splits < MAX_SPLITS and slow.remaining >= 2 * MIN_SPLIT_SIZE:
+                    start = slow.end + 1 - slow.remaining // 2
+                    offset = start - slow.index * part_size
+                    path = slow.path.with_name(f"{slow.index:03}-{offset:018}.part")
+                    # Persist the boundary before either worker starts writing
+                    # to the new interval. An empty file is a valid checkpoint.
+                    path.touch(exist_ok=False)
+                    tail = _Part(start, slow.end, path, slow.index)
+                    slow.end = start - 1
+                    parts.append(tail)
+                    active.add(tail)
+                    splits += 1
+                    return tail
+                gate.wait(.10)
+
+    def worker(index):
+        while (part := claim()) is not None:
+            try:
+                _transfer_part(part, sources, index, sha1, validate_url, user_agent, cancel, check, gate, advance)
+            finally:
+                with gate:
+                    active.remove(part)
+                    gate.notify_all()
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(worker, index) for index in range(workers)]
+        try:
+            for future in as_completed(futures):
+                future.result()
+        except BaseException:
+            with gate:
+                stop.set()
+                gate.notify_all()
+            raise
+
+
 def download(url, dest, *, sha1, cache_dir, cancel, opener, validate_url, user_agent, progress,
-             started, check_cancel, assembling=lambda: None):
+             started, check_cancel, assembling=lambda: None, max_connections=MAX_WORKERS,
+             alternates=(), sources_started=lambda _: None):
     """Stage a complete download at dest, or return False to request a full GET.
 
     The caller owns the cache lock and validates bytes before publishing dest.
     Checkpoints survive failure, cancellation and a fallback to a full GET.
+    Alternate URLs must already be validated and verified to serve this package.
     """
     check_cancel()
+    max_connections = max(1, min(MAX_CONNECTIONS, int(max_connections)))
     try:
-        with _send(opener, url, user_agent, 0, 0) as response:
-            remote = _describe(response, 0, 0, validate_url)
+        primary = _probe(url, opener, user_agent, validate_url)
+        remote = primary.remote
         if not sha1 and not remote.tag:
             return False
         size = _part_size(remote.total)
@@ -237,52 +445,22 @@ def download(url, dest, *, sha1, cache_dir, cancel, opener, validate_url, user_a
         parts_dir.mkdir(exist_ok=True)
         if not _safe_directory(parts_dir):
             raise RangeTransferError("Invalid checkpoint directory")
-        parts = [
-            _Part(start, min(remote.total, start + size) - 1, parts_dir / f"{index:03}.part")
-            for index, start in enumerate(range(0, remote.total, size))
-        ]
-        sizes = [_saved_bytes(part) for part in parts]
-        done = sum(sizes)
+        parts, splits = _load_parts(parts_dir, size, remote.total)
+        done = sum(part.saved for part in parts)
         _check_space(parts_dir, dest.parent, remote.total - done, remote.total)
-        pending = [part for part, cached in zip(parts, sizes) if cached < part.size]
-        workers = min(MAX_WORKERS, len(pending))
+        slots = sum(max(1, part.remaining // MIN_SPLIT_SIZE) for part in parts if part.remaining)
+        workers = min(max_connections, slots)
         started(workers, done, remote.total)
         progress(done, remote.total)
-        if pending:
-            stop, lock = Event(), Lock()
-            last_update = time.monotonic()
-
-            def check():
-                check_cancel()
-                if stop.is_set():
-                    raise _Stopped
-
-            def advance(count):
-                nonlocal done, last_update
-                with lock:
-                    done += count
-                    now = time.monotonic()
-                    if now - last_update >= .15:
-                        progress(done, remote.total)
-                        last_update = now
-
-            with ThreadPoolExecutor(max_workers=workers) as pool:
-                futures = [
-                    pool.submit(_transfer_part, part, remote, url, sha1, opener, validate_url,
-                                user_agent, cancel, check, advance)
-                    for part in pending
-                ]
-                try:
-                    for future in as_completed(futures):
-                        future.result()
-                except BaseException:
-                    stop.set()
-                    for future in futures:
-                        future.cancel()
-                    raise
+        if workers:
+            sources = _download_sources(primary, alternates, sha1, user_agent, validate_url, check_cancel) if workers > 1 else [primary]
+            sources = sources[:workers]
+            sources_started(len(sources))
+            _fetch_pending(parts, splits, workers, size, sources, sha1, cancel, validate_url, user_agent, progress,
+                           check_cancel)
         progress(remote.total, remote.total)
         assembling()
-        _assemble(parts, dest, check_cancel)
+        _assemble(sorted(parts, key=lambda part: part.start), dest, check_cancel)
         return True
     except _RangeUnavailable:
         return False

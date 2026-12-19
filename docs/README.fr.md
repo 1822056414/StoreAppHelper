@@ -16,7 +16,9 @@ L’installation utilise `Add-AppxPackage` dans Windows PowerShell pour le compt
 
 ## Téléchargement parallèle et reprise
 
-L’assistant télécharge automatiquement les gros paquets avec un maximum de quatre connexions en parallèle lorsque le serveur Microsoft accepte les requêtes par plages d’octets. Si le serveur ne les accepte pas, l’assistant utilise un téléchargement classique.
+Dans le menu **Paramètres de téléchargement**, choisissez une limite de 4, 8 ou 16 connexions parallèles. La valeur par défaut est 4. Le réglage s’applique à la session en cours, pour les téléchargements depuis les résultats de recherche et les liens HTTPS de Microsoft collés dans l’assistant.
+
+Lorsque le serveur Microsoft accepte les requêtes par plages d’octets, l’assistant attribue le segment suivant dès qu’une connexion se libère. Plusieurs connexions peuvent utiliser la même route. Le nombre de connexions utilisées dépend de la taille du paquet et des segments restants. Si le serveur limite les téléchargements simultanés, essayez une limite plus basse. Si le serveur ne prend pas en charge les requêtes par plages, l’assistant utilise un téléchargement classique.
 
 En cas d’échec ou d’annulation, relancez le téléchargement du même paquet en gardant le même dossier de destination. Si un lien du Store expire, l’assistant tente de l’actualiser une fois. En cas d’échec, récupérez de nouveaux liens et choisissez la même version et la même architecture. L’assistant reprend le téléchargement s’il peut confirmer qu’il s’agit du même fichier. Il vérifie la taille du fichier complet et la somme de contrôle lorsqu’elle est disponible.
 
@@ -29,6 +31,8 @@ Après avoir récupéré les liens du paquet ou importé des résultats HTML, s�
 Le choix manuel s’applique au paquet principal pour la session en cours. Le choix reste automatique pour les dépendances. Si la route choisie devient indisponible, cliquez sur **Actualiser les routes** et choisissez une autre route ou revenez au mode automatique.
 
 ### Mode automatique
+
+Plusieurs routes peuvent servir à télécharger différents segments en même temps si leurs sommes de contrôle et leurs segments de test sont identiques. Si vous choisissez une route manuellement, toutes les connexions parallèles l’utilisent.
 
 L’assistant demande de petits segments pour comparer les chemins de téléchargement Microsoft et privilégie ceux qui obtiennent les meilleurs résultats sur la connexion actuelle. Il peut comparer des URL Microsoft qui correspondent au même paquet et à la même somme de contrôle. Pour un téléchargement HTTPS, les autres chemins utilisent aussi HTTPS. Avec une connexion directe, il peut aussi tester jusqu’à deux adresses IP publiques renvoyées par le DNS du système pour le même nom d’hôte Microsoft. Les téléchargements qui utilisent le proxy du système continuent de passer par ce proxy.
 

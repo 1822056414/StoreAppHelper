@@ -16,7 +16,9 @@ Die Installation erfolgt mit `Add-AppxPackage` in Windows PowerShell für das ak
 
 ## Downloads parallel ausführen und fortsetzen
 
-Der Assistent lädt große Pakete automatisch über bis zu vier parallele Verbindungen herunter, wenn der Microsoft-Server Anfragen für Bytebereiche unterstützt. Andernfalls verwendet er einen normalen Download.
+Im Menü **Downloadoptionen** können Sie die Obergrenze für parallele Verbindungen auf 4, 8 oder 16 setzen. Die Voreinstellung ist 4. Die Einstellung gilt für die aktuelle Sitzung und für Downloads über gefundene Paketlinks und eingefügte Microsoft-HTTPS-Links.
+
+Unterstützt der Microsoft-Server Anfragen für Bytebereiche, weist der Assistent jeder frei werdenden Verbindung den nächsten Abschnitt zu. Eine Route kann mehrere parallele Verbindungen nutzen. Wie viele Verbindungen gleichzeitig genutzt werden, hängt von der Paketgröße und der Anzahl der verbleibenden Abschnitte ab. Wenn der Server gleichzeitige Downloads drosselt, versuchen Sie es mit einer niedrigeren Obergrenze. Ohne Unterstützung für Bytebereiche verwendet der Assistent einen normalen Download.
 
 Starten Sie nach einem Fehler oder Abbruch den Download desselben Pakets im selben Zielordner erneut. Ist ein Store-Link abgelaufen, versucht der Assistent einmal, ihn zu aktualisieren. Schlägt das fehl, rufen Sie neue Links ab und wählen Sie dieselbe Version und Architektur. Der Assistent setzt den Download fort, wenn er die Datei eindeutig wiedererkennt. Nach Abschluss prüft er die Dateigröße und, sofern verfügbar, die Prüfsumme.
 
@@ -29,6 +31,8 @@ Rufen Sie die Paketlinks ab oder importieren Sie die HTML-Ergebnisse. Wählen Si
 Die manuelle Auswahl gilt in der aktuellen Sitzung für das gewählte Hauptpaket. Routen für Abhängigkeiten werden weiterhin automatisch gewählt. Ist die manuell gewählte Route nicht mehr verfügbar, klicken Sie auf **Routen aktualisieren** und wählen Sie eine andere Route oder den Automatikmodus.
 
 ### Automatikmodus
+
+Der Assistent kann unterschiedliche Abschnitte gleichzeitig über mehrere Routen laden, wenn Paketprüfsumme und Testabschnitte übereinstimmen. Bei manueller Auswahl verwenden alle parallelen Verbindungen die gewählte Route.
 
 Der Assistent ruft kleine Bytebereiche ab, um Microsoft-Downloadrouten zu vergleichen. Er bevorzugt Routen, die über die aktuelle Verbindung besser abschneiden. Er kann Microsoft-URLs für dasselbe Paket und dieselbe Prüfsumme vergleichen. Bei HTTPS-Downloads verwenden auch die Alternativrouten HTTPS. Bei einer direkten Verbindung kann er auch bis zu zwei öffentliche IP-Adressen testen, die das System-DNS zum selben Microsoft-Hostnamen liefert. Downloads über den Systemproxy laufen weiterhin über diesen Proxy.
 

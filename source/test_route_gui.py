@@ -64,9 +64,13 @@ class RouteGuiTests(unittest.TestCase):
             self.ui.route_dialog.destroy()
 
         with patch.object(core, "offline_workflow", return_value="下载完成") as download:
+            self.assertEqual(self.ui.download_connections.get(), 4)
+            settings = self.ui.nametowidget(self.ui.menu.entrycget(self.ui.download_menu_index, "menu"))
+            settings.invoke(2)
             self.ui.download_selected(False)
             self.pump()
             self.assertEqual(download.call_args.kwargs["route_choice"], self.route.id)
+            self.assertEqual(download.call_args.kwargs["max_connections"], 16)
 
             self.ui.apply_route(self.ui.route_key(self.main), None)
             self.ui.download_selected(False)
